@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark"><title>InstaBox 云主机保活</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='12' fill='%232563eb'/%3E%3Cpath d='M8 22h7l4-12 5 22 4-10h5' stroke='white' stroke-width='3' fill='none'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/styles.css"><script defer src="/app.js"></script>
+</head>
+<body>
+  <!-- 页面只提供展示和命令入口；机器状态、计时和日志由 app.js 从鉴权 API 填充。 -->
+  <main class="app">
+    <div class="eyebrow"><span class="brand-mark">⌁</span> INSTABOX KEEPER <span class="local-tag">独立控制端</span></div>
+    <header><div class="heading"><span id="status-dot" class="dot"></span><div><h1>云主机保活</h1><p id="subtitle">连接机器 · 自动续租与运行计时管理</p></div></div><button id="settings-button" class="secondary">设置 <span aria-hidden="true">⚙</span></button></header>
+    <div id="demo-banner" class="banner demo" hidden>演示模式 · 展示模拟机器，所有操作都不会影响你的真实机器</div>
+    <div id="notice" class="banner" hidden></div>
+    <!-- 状态卡使用固定 ID，便于脚本更新内容而不重新创建整个页面。 -->
+    <section class="stats" aria-label="机器实时状态">
+      <article class="stat"><div class="stat-label">机器状态 <span class="mini-icon">◉</span></div><strong id="machine-state" class="state-text">未连接</strong><span id="state-note" class="stat-note">在设置中填写 API Key 与机器 ID</span></article>
+      <article class="stat"><div class="stat-label">本轮已运行 <span class="mini-icon">◷</span></div><strong id="elapsed">—</strong><span id="run-start" class="stat-note">以平台实际运行起点为准</span></article>
+      <article class="stat"><div class="stat-label">运行上限 <span class="mini-icon">◴</span></div><strong id="max-run">—</strong><span class="stat-note">自动读取，随平台续时更新</span></article>
+      <article class="stat"><div class="stat-label">下次切换 <span class="mini-icon">↻</span></div><strong id="next-reset">—</strong><span id="reset-note" class="stat-note">提前暂停，再恢复同一台机器</span></article>
+    </section>
+    <section class="panel row-panel"><div><h2>Worker 心跳上报</h2><p id="heartbeat-description">每分钟向 Uptime Kuma 上报控制端存活状态</p></div><button id="heartbeat-toggle" class="toggle off" aria-pressed="false">未开启</button></section>
+    <section class="panel controls">
+      <div class="control-row"><div><h2>保活开关</h2><p id="lease-description">按间隔续租，接近本轮上限前主动切换</p></div><button id="keeper-toggle" class="toggle off" aria-pressed="false">未开启</button></div>
+      <div class="divider"></div>
+      <div class="control-row"><div><h2>自动快照</h2><p id="snapshot-description">每天 1、13 点各一次，最多保留最新 5 份自动快照</p><p id="snapshot-last" class="small-note">手工快照始终保留</p></div><button id="snapshot-toggle" class="toggle off" aria-pressed="false">未开启</button></div>
+    </section>
+    <section class="utility-grid"><div class="panel compact"><div class="compact-label">最近切换耗时</div><div id="last-reset">尚无记录</div><p>统计请求发出至机器就绪，实际服务中断可能更长</p></div><div class="panel compact"><div class="compact-label">服务访问检测</div><div id="health-state">未配置</div><p id="health-note">可在设置中添加网站健康检查地址</p></div></section>
+    <!-- 生命周期按钮默认禁用，首次读到稳定机器状态后再由脚本开放；后端仍会复核。 -->
+    <div class="action-bar"><button id="refresh-button" class="secondary">刷新状态</button><button id="resume-button" class="secondary" disabled>恢复机器</button><button id="snapshot-button" class="secondary" disabled>立即快照</button><button id="reset-button" class="secondary warning-button" disabled>立即切换 ↻</button><button id="stop-button" class="secondary warning-button" disabled>停止机器</button><button id="restart-button" class="secondary warning-button" disabled>重启机器</button></div>
+    <p class="small-note machine-control-note">停止会关闭保活；重启会关机后冷启动。两者都会结束运行进程，磁盘文件保留。</p>
+    <section class="panel log-panel"><div class="section-heading"><h2>事件日志</h2><span id="updated-at">等待首次读取</span></div><div id="logs" class="logs" role="log" aria-live="off"><p class="empty">配置完成后，续租、切换和快照事件会显示在这里。</p></div></section>
+    <footer>Cloudflare Workers 控制端 · 关闭网页后继续运行 · 平台冷却期间等待，不承诺固定 10 秒恢复</footer>
+  </main>
+  <div id="toast" class="toast" role="status" hidden></div>
+  <!-- 登录只提交面板 Secret 以换取 HttpOnly Cookie；设置里的 API Key 是另一种凭据。 -->
+  <dialog id="login-dialog"><form id="login-form"><div class="dialog-heading"><h2>连接保活控制端</h2></div><p class="form-note">输入部署时设置的 KEEPER_DASHBOARD_TOKEN 面板访问密钥。</p><label>面板访问密钥<input id="dashboard-token" type="password" autocomplete="off" required></label><p id="login-error" class="error-text"></p><button type="submit" class="primary">进入控制面板</button></form></dialog>
+  <dialog id="settings-dialog"><form id="settings-form"><div class="dialog-heading"><div><h2>保活设置</h2><p class="form-note">密钥仅保存在控制端，不会回传到浏览器。</p></div><button type="button" id="close-settings" class="icon-button" aria-label="关闭设置">×</button></div>
+    <fieldset><legend>连接 InstaBox</legend><label>机器 ID<input name="machine_id" placeholder="m_…" autocomplete="off"></label><label>InstaBox API Key<input name="api_key" type="password" placeholder="首次填写；留空保留已保存的密钥" autocomplete="new-password"></label><p id="api-key-note" class="small-note">使用 InstaBox 后台 API Keys 创建的密钥，不能填写宝塔入口的 _token。</p></fieldset>
+    <fieldset><legend>续租与运行切换</legend><div class="form-grid"><label>读取状态间隔（秒）<input name="poll_seconds" type="number" min="5" max="120" required></label><label>租约有效期（秒）<input name="lease_seconds" type="number" min="60" max="3600" required></label><label>续租间隔（秒）<input name="renew_seconds" type="number" min="15" max="1200" required></label><label>提前切换（分钟）<input name="reset_margin_minutes" type="number" min="2" max="60" required></label></div><label class="check"><input name="auto_reset" type="checkbox">接近平台运行上限时，自动暂停再恢复</label><label class="check"><input name="resume_manual" type="checkbox">也恢复我手动暂停的机器</label><label class="check"><input name="auto_start" type="checkbox">也启动已停止的机器（会冷启动）</label><p class="small-note">例如上限 120 分钟、提前 15 分钟，就在本轮约 105 分钟时切换。上限变长时，切换时间同步后移。活动租约本身不会延长运行上限。</p></fieldset>
+    <fieldset><legend>自动快照</legend><div class="form-grid"><label>每天的整点（逗号分隔）<input name="snapshot_hours" placeholder="1,13" required></label><label>保留数量<input name="snapshot_keep" type="number" min="1" max="50" required></label><label>时区<select name="timezone_offset_minutes"><option value="480">北京时间 UTC+8</option><option value="0">UTC</option></select></label></div><p class="small-note">只清理本工具为这台机器创建的旧快照；至少保留一份可用自动备份。额度不足且无法安全腾位时跳过。在线快照不等同于数据库一致性备份。</p></fieldset>
+    <fieldset><legend>监控</legend><label>Uptime Kuma Push URL<input name="kuma_url" type="password" placeholder="https://你的监控域名/api/push/…" autocomplete="new-password"></label><label>心跳间隔（秒）<input name="heartbeat_seconds" type="number" min="30" max="3600" required></label><label>网站健康检查 URL（可选）<input name="health_url" type="password" placeholder="https://你的网站/health" autocomplete="new-password"></label><p class="small-note">Kuma 心跳表示控制端存活；网站是否可访问单独检测。带令牌的 URL 也会作为密钥保存，留空保留。</p></fieldset>
+    <p id="settings-error" class="error-text"></p><div class="dialog-footer"><button type="button" id="cancel-settings" class="secondary">取消</button><button type="submit" class="primary">保存设置</button></div>
+  </form></dialog>
+</body></html>

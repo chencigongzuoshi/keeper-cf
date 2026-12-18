@@ -1,0 +1,23 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "instabox-keeper",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  // 静态资源也先经过 Worker，以统一添加安全响应头；仅 public 目录会上传为静态文件。
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  // 单实例状态存储，不需要手工创建 KV / D1 或填写 namespace ID。
+  "durable_objects": {
+    "bindings": [{ "name": "KEEPER", "class_name": "KeeperObject" }]
+  },
+  // 首次部署创建 SQLite 后端的 DO。后续更新保留此迁移记录，不要随意重命名类。
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["KeeperObject"] }],
+  // 兜底唤醒，日常秒级调度使用 DO alarm；无需让浏览器保持在线。
+  "triggers": { "crons": ["* * * * *"] },
+  // 默认不收集请求日志，避免配置接口和带令牌的使用场景产生额外日志。
+  "observability": { "enabled": false }
+}

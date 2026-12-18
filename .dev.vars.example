@@ -1,0 +1,4 @@
+# 本地开发复制为 .dev.vars；线上密钥用 wrangler secret put 设置，不要写进 wrangler.jsonc。
+KEEPER_DASHBOARD_TOKEN=replace-with-a-random-secret-at-least-32-characters
+# 可选：设置后覆盖网页保存的 API Key，网页会显示密钥来自环境变量。
+# INSTABOX_API_KEY=your-instabox-api-key
